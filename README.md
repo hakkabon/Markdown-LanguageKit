@@ -24,3 +24,24 @@ Code fences, indented code, ordinary pipe-containing prose and tables nested in
 containers are excluded from this initial feature. Unrecognized/missing table
 separator rows are not invented. Consumers should present these facts as
 informational actions and bind them to their document revision before applying.
+
+## Reference-link bindings
+
+`MarkdownReferenceIndex` provides single-document navigation facts and issues for
+reference links and images. Call `update(source:)`, then
+`definition(atUTF16Offset:)` to obtain the bound definition's label range.
+Forward references work; duplicate definitions retain CommonMark's first binding
+and produce a duplicate notice. Complete explicit unresolved references produce
+issues, while ordinary unresolved `[bracketed prose]` does not.
+
+This first increment covers single-line full (`[text][key]`), collapsed
+(`[key][]`) and parsed shortcut (`[key]`) forms with simple labels and complete,
+single-line definitions. Definitions are checked with the existing CommonMark
+parser, and the original resolved link/image must agree before navigation is
+allowed. Code, HTML comments, inline destinations and definition titles are not
+reference occurrences. Escaped/entity labels, nested-bracket captions, multiline
+definitions and footnote syntax are outside this increment.
+
+Bindings rebuild per snapshot because a definition edit can affect references
+anywhere. This is not a claim of native semantic-state reuse. Consumers must bind
+navigation and diagnostics to their document revision, as with table suggestions.
