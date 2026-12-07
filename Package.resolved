@@ -1,6 +1,24 @@
 {
-  "originHash" : "0cd4e7c1b6b7399d5fe63da3421e92c15a0310889c275b90b6950554a2b3f7d7",
+  "originHash" : "599304c2ff2a5b3ea7e6509a4a2e9183410028232caad51ec1e60eebf566997a",
   "pins" : [
+    {
+      "identity" : "incremental-parsing",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/hakkabon/Incremental-Parsing.git",
+      "state" : {
+        "revision" : "d4995a0efaa386b7e678118d4ab747aaf089b2d0",
+        "version" : "0.33.0"
+      }
+    },
+    {
+      "identity" : "language-tooling",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/hakkabon/Language-Tooling.git",
+      "state" : {
+        "revision" : "9c923720e3f32ceda605f88d063e86279c19d241",
+        "version" : "0.10.4"
+      }
+    },
     {
       "identity" : "swift-cmark",
       "kind" : "remoteSourceControl",

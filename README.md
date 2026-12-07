@@ -45,3 +45,14 @@ definitions and footnote syntax are outside this increment.
 Bindings rebuild per snapshot because a definition edit can affect references
 anywhere. This is not a claim of native semantic-state reuse. Consumers must bind
 navigation and diagnostics to their document revision, as with table suggestions.
+
+## Shared tooling provider and LSP
+
+`MarkdownLanguageTooling` exports `MarkdownProvider` for diagnostics, definitions
+and table repairs through the shared language-tooling contract. Editors can add
+their own highlighting while delegating language policy to this provider.
+`MarkdownLanguage` and `RenderedTextCore` retain their separate rendering APIs.
+
+The `markdown-language-server` executable wraps that provider in the shared LSP
+transport. See [Language server setup and verification](Docs/LanguageServer.md)
+for the implemented protocol subset, a Neovim example and real-pipe smoke test.
