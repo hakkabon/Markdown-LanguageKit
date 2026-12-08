@@ -19,7 +19,13 @@ public struct MarkdownReferenceIndex: Sendable {
     private struct Reference: Sendable {
         let range: Range<Int>
         let target: Range<Int>?
+        let keyRange: Range<Int>
+        // Explicit labels replace their contents; collapsed/shortcut forms add
+        // an explicit key so the visible caption does not change during rename.
+        let editRange: Range<Int>
+        let appendBrackets: Bool
     }
+    private var definitionsByName: [String: [Range<Int>]] = [:]
     private var references: [Reference] = []
     public private(set) var issues: [Issue] = []
     public init() {}
@@ -29,6 +35,7 @@ public struct MarkdownReferenceIndex: Sendable {
     /// claimed. All exported locations are UTF-16 in this source snapshot.
     public mutating func update(source: String) {
         references = []
+        definitionsByName = [:]
         issues = []
         let tree = Document(parsing: source)
         let index = SourceOffsetIndex(source)
@@ -81,6 +88,7 @@ public struct MarkdownReferenceIndex: Sendable {
                 candidates.append(contentsOf: item.children)
             }
             guard let destination else { continue }
+            definitionsByName[name, default: []].append(keyRange)
             definitionRanges.append(match.range.location..<NSMaxRange(match.range))
             if definitions[name] == nil {
                 definitions[name] = .init(range: keyRange, destination: destination)
@@ -103,7 +111,10 @@ public struct MarkdownReferenceIndex: Sendable {
                 // earlier definition is the actual first binding.
                 resolved[range] == definition.destination ? definition.range : nil
             }
-            references.append(.init(range: range, target: target))
+            let explicitKey = match.range(at: 2)
+            references.append(.init(range: range, target: target,
+                keyRange: key.location..<NSMaxRange(key),
+                editRange: explicitKey.location..<NSMaxRange(explicitKey), appendBrackets: false))
             if resolved[range] == nil {
                 issues.append(.init(kind: .unresolved, label: text.substring(with: key),
                                     range: key.location..<NSMaxRange(key)))
@@ -119,13 +130,100 @@ public struct MarkdownReferenceIndex: Sendable {
             let local = match.range(at: 1)
             let key = NSRange(location: range.lowerBound + local.location, length: local.length)
             guard let name = label(key), let definition = definitions[name], definition.destination == destination else { continue }
-            references.append(.init(range: range, target: definition.range))
+            references.append(.init(range: range, target: definition.range,
+                keyRange: key.location..<NSMaxRange(key), editRange: range.upperBound..<range.upperBound,
+                appendBrackets: true))
         }
         issues.sort { $0.range.lowerBound < $1.range.lowerBound }
     }
 
     public func definition(atUTF16Offset offset: Int) -> Range<Int>? {
         references.first { $0.range.contains(offset) }?.target
+    }
+
+    /// Includes definitions when queried on their key; unresolved prose has no
+    /// binding and therefore no reference or rename results.
+    private func declaration(at offset: Int) -> Range<Int>? {
+        if let reference = references.first(where: { $0.range.contains(offset) }) { return reference.target }
+        return definitionsByName.values.flatMap { $0 }.first { $0.contains(offset) }
+    }
+
+    public func references(atUTF16Offset offset: Int, includeDeclaration: Bool = true) -> [Range<Int>] {
+        guard let target = declaration(at: offset) else { return [] }
+        var ranges = references.filter { $0.target == target }.map(\.keyRange)
+        if includeDeclaration { ranges.append(target) }
+        return ranges.sorted { $0.lowerBound < $1.lowerBound }
+    }
+
+    public func prepareRename(atUTF16Offset offset: Int, source: String) -> (range: Range<Int>, name: String)? {
+        guard let target = declaration(at: offset),
+              let name = definitionsByName.first(where: { $0.value.contains(target) }), name.value.count == 1 else { return nil }
+        let range = references.first { $0.range.contains(offset) && $0.target == target }?.keyRange ?? target
+        return (range, (source as NSString).substring(with: NSRange(location: target.lowerBound, length: target.count)))
+    }
+
+    public struct RenameEdit: Sendable {
+        public let range: Range<Int>
+        public let replacement: String
+    }
+    public struct RenameError: Error, Sendable, CustomStringConvertible {
+        public let description: String
+    }
+
+    /// Only supported literal labels are renamed. Captions and code examples
+    /// remain unchanged; duplicates and newly captured unresolved links reject
+    /// the whole operation rather than returning a partial edit list.
+    public func rename(atUTF16Offset offset: Int, source: String, to newName: String) throws -> [RenameEdit] {
+        guard let target = declaration(at: offset),
+              let binding = definitionsByName.first(where: { $0.value.contains(target) }), binding.value.count == 1 else {
+            throw RenameError(description: "No unambiguous Markdown reference label at this position")
+        }
+        guard !newName.isEmpty, newName.count <= 999,
+              newName == newName.trimmingCharacters(in: .whitespacesAndNewlines),
+              newName.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || " _:.+-".contains($0)) }) else {
+            throw RenameError(description: "Use a literal label containing letters, digits, spaces or _:.+-")
+        }
+        let normalized = newName.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+        if normalized != binding.key {
+            guard definitionsByName[normalized] == nil else { throw RenameError(description: "A Markdown definition already uses that label") }
+            let wouldCapture = issues.contains { issue in
+                issue.kind == .unresolved && issue.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    .folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX")) == normalized
+            }
+            guard !wouldCapture else { throw RenameError(description: "The new label would capture an unresolved reference") }
+        }
+        var edits = [RenameEdit(range: target, replacement: newName)]
+        for reference in references where reference.target == target {
+            edits.append(.init(range: reference.editRange,
+                               replacement: reference.appendBrackets ? "[" + newName + "]" : newName))
+        }
+        edits.sort { $0.range.lowerBound < $1.range.lowerBound }
+        var candidate = source as NSString
+        for edit in edits.reversed() {
+            candidate = candidate.replacingCharacters(in: NSRange(location: edit.range.lowerBound, length: edit.range.count),
+                                                       with: edit.replacement) as NSString
+        }
+        var verified = MarkdownReferenceIndex()
+        verified.update(source: candidate as String)
+        // A formerly plain [new-label] can become a shortcut link without ever
+        // having an unresolved diagnostic. Reparse to guard that capture too.
+        guard verified.references.count == references.count else {
+            throw RenameError(description: "The new label would change unrelated Markdown links")
+        }
+        func relocated(_ offset: Int) -> Int {
+            offset + edits.filter { $0.range.upperBound <= offset }.reduce(0) {
+                $0 + $1.replacement.utf16.count - $1.range.count
+            }
+        }
+        let byStart = Dictionary(uniqueKeysWithValues: verified.references.map { ($0.range.lowerBound, $0) })
+        for reference in references {
+            guard let after = byStart[relocated(reference.range.lowerBound)],
+                  after.target?.lowerBound == reference.target.map({ relocated($0.lowerBound) }) else {
+                throw RenameError(description: "The new label would change a Markdown binding")
+            }
+        }
+        return edits
     }
 
     private func escaped(at offset: Int, in source: NSString) -> Bool {

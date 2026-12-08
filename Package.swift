@@ -11,7 +11,7 @@ let package = Package(
         .executable(name: "markdown-language-server", targets: ["MarkdownLanguageServerCLI"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/hakkabon/Language-Tooling.git", .upToNextMinor(from: "0.10.4")),
+        .package(url: "https://github.com/hakkabon/Language-Tooling.git", .upToNextMinor(from: "0.10.5")),
         .package(url: "https://github.com/hakkabon/Incremental-Parsing.git", .upToNextMinor(from: "0.33.0")),
         .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.6.0"),
     ],

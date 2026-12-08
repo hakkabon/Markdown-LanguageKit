@@ -65,4 +65,34 @@ private actor MarkdownSession: LanguageToolingSession {
         guard let offset = map.offset(of: position), let target = references.definition(atUTF16Offset: offset) else { return nil }
         return .init(uri: uri, range: map.toolingRange(.init(location: target.lowerBound, length: target.count)))
     }
+    func references(at position: ToolingPosition) async throws -> [ToolingLocation] {
+        try await references(at: position, includeDeclaration: true)
+    }
+    func references(at position: ToolingPosition, includeDeclaration: Bool) async throws -> [ToolingLocation] {
+        let (_, map, offset) = try context(position)
+        return references.references(atUTF16Offset: offset, includeDeclaration: includeDeclaration).map {
+            .init(uri: uri, range: map.toolingRange(.init(location: $0.lowerBound, length: $0.count)))
+        }
+    }
+    func prepareRename(at position: ToolingPosition) async throws -> ToolingRenameTarget? {
+        let (source, map, offset) = try context(position)
+        guard let target = references.prepareRename(atUTF16Offset: offset, source: source) else { return nil }
+        return .init(range: map.toolingRange(.init(location: target.range.lowerBound, length: target.range.count)),
+                     placeholder: target.name)
+    }
+    func rename(at position: ToolingPosition, to newName: String) async throws -> [ToolingTextEdit] {
+        let (source, _, offset) = try context(position)
+        do {
+            return try references.rename(atUTF16Offset: offset, source: source, to: newName).map {
+                .init(range: .init(location: $0.range.lowerBound, length: $0.range.count), replacement: $0.replacement)
+            }
+        } catch let error as MarkdownReferenceIndex.RenameError { throw ToolingRenameError(error.description) }
+    }
+    private func context(_ position: ToolingPosition) throws -> (String, SourceLineMap, Int) {
+        guard let source else { throw LanguageToolingError.documentNotAnalyzed }
+        let map = SourceLineMap(source)
+        guard let offset = map.offset(of: position) else { throw LanguageToolingError.invalidPosition(position) }
+        return (source, map, offset)
+    }
+
 }

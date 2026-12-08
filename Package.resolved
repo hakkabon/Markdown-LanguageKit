@@ -1,5 +1,5 @@
 {
-  "originHash" : "599304c2ff2a5b3ea7e6509a4a2e9183410028232caad51ec1e60eebf566997a",
+  "originHash" : "bd7cb34bad5192923d2e91e3b41dcb79720ca0ff8a37b75f40c1f98a83e9224e",
   "pins" : [
     {
       "identity" : "incremental-parsing",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/hakkabon/Language-Tooling.git",
       "state" : {
-        "revision" : "9c923720e3f32ceda605f88d063e86279c19d241",
-        "version" : "0.10.4"
+        "revision" : "a247f6a9598758be29a54577ae4836d0e5b33792",
+        "version" : "0.10.5"
       }
     },
     {

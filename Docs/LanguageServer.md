@@ -25,12 +25,13 @@ in front of the process. `--help` prints ordinary help and is not protocol mode.
 - Versioned diagnostic publication, including clearing diagnostics on close.
 - Definition requests for the kit's single-document Markdown reference forms.
 - Quick-fix code actions for informational table consistency suggestions.
+- References with optional declaration inclusion, Prepare Rename and safe label Rename.
 
-The server advertises only definitions, quick fixes and text synchronization.
+The server advertises definitions, references, negotiated rename/quick fixes and text synchronization.
 Quick fixes require client support for versioned document changes and literal
 code actions; clients without those capabilities still receive diagnostics and
 definition results.
-Completion, formatting, rename, references, semantic tokens, workspace indexing,
+Completion, formatting, semantic tokens, workspace indexing,
 embedded-language diagnostics and cross-document Markdown bindings are not
 advertised. Existing MarkdownReferenceIndex/table syntax limitations still apply.
 The LaTeX executable remains responsible for its separate project/include/citation
@@ -88,3 +89,19 @@ The smoke client fragments headers, exercises multibyte UTF-8/UTF-16 edits,
 definition rebinding and code actions, rejects stale/invalid batches, checks close
 and shutdown, and tests malformed EOF. It fails on timeouts, unexpected unframed
 stdout, stderr during normal operation or an incorrect exit status.
+
+## Reference-label rename
+
+References and Rename use MarkdownReferenceIndex through the shared provider.
+They apply to the existing single-document literal reference forms, not headings,
+footnotes or cross-document links. Rename requires versioned document changes and
+returns the current client version. New labels use letters, digits, spaces or
+_:.+-. Duplicate/colliding definitions and newly captured unresolved references
+are rejected. A candidate parse also prevents previously plain `[new-label]`
+prose from unexpectedly becoming a shortcut link.
+
+Visible captions remain unchanged. Renaming `[key]: /target` to `next` changes
+`[caption][key]` to `[caption][next]`; `[key][]` and `[key]` become `[key][next]`.
+Image references follow the same rule. Code examples are untouched. The operation
+validates a fresh candidate reference index; no semantic-reuse claim is made.
+Use `vim.lsp.buf.references()` and `vim.lsp.buf.rename()` in an attached client.

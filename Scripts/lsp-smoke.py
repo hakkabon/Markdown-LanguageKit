@@ -100,6 +100,19 @@ def main(binary):
         assert client.read()['params']['diagnostics'] == []
         client.send('textDocument/definition', dict(textDocument=dict(uri=uri), position=dict(line=0, character=5)), request=5)
         assert client.read()['result']['range']['end'] == dict(line=2, character=6)
+        client.send('textDocument/references', dict(textDocument=dict(uri=uri), position=dict(line=0, character=5),
+                    context=dict(includeDeclaration=True)), request=5)
+        assert len(client.read()['result']) == 2
+        client.send('textDocument/prepareRename', dict(textDocument=dict(uri=uri), position=dict(line=0, character=5)), request=6)
+        assert client.read()['result']['placeholder'] == 'other'
+        client.send('textDocument/rename', dict(textDocument=dict(uri=uri), position=dict(line=0, character=5), newName='new-label'), request=7)
+        renamed = client.read()['result']['documentChanges'][0]
+        assert renamed['textDocument'] == dict(uri=uri, version=4)
+        ordered = sorted(renamed['edits'], key=lambda e: (e['range']['start']['line'], e['range']['start']['character']), reverse=True)
+        client.send('textDocument/didChange', dict(textDocument=dict(uri=uri, version=5), contentChanges=[dict(range=e['range'], text=e['newText']) for e in ordered]))
+        assert client.read()['params']['diagnostics'] == []
+        client.send('textDocument/prepareRename', dict(textDocument=dict(uri=uri), position=dict(line=0, character=5)), request=8)
+        assert client.read()['result']['placeholder'] == 'new-label'
         client.send('textDocument/didClose', dict(textDocument=dict(uri=uri)))
         assert client.read()['params']['diagnostics'] == []
         client.finish()
