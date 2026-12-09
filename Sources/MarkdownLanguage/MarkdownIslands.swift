@@ -48,7 +48,11 @@ extension MarkdownRenderer {
             }
             for child in node.children { visit(child) }
         }
-        visit(Document(parsing: source))
+        let frontMatter = MarkdownFrontMatter.parse(in: source)
+        if let frontMatter {
+            result.append(.init(language: "yaml-metadata", body: frontMatter.body))
+        }
+        visit(Document(parsing: frontMatter?.masking(in: source) ?? source))
         return result
     }
 }

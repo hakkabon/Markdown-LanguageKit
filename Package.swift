@@ -11,13 +11,15 @@ let package = Package(
         .executable(name: "markdown-language-server", targets: ["MarkdownLanguageServerCLI"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/hakkabon/Language-Tooling.git", .upToNextMinor(from: "0.10.5")),
+        .package(url: "https://github.com/hakkabon/YAML-LanguageKit.git", .upToNextMinor(from: "0.1.0")),
+        .package(url: "https://github.com/hakkabon/Language-Tooling.git", .upToNextMinor(from: "0.10.6")),
         .package(url: "https://github.com/hakkabon/Incremental-Parsing.git", .upToNextMinor(from: "0.33.0")),
         .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.6.0"),
     ],
     targets: [
         .target(name: "RenderedTextCore"),
         .target(name: "MarkdownLanguageTooling", dependencies: ["MarkdownLanguage",
+            .product(name: "YAMLMetadata", package: "YAML-LanguageKit"),
             .product(name: "LanguageTooling", package: "Language-Tooling"),
             .product(name: "IncrementalParsing", package: "Incremental-Parsing")]),
         .executableTarget(name: "MarkdownLanguageServerCLI", dependencies: ["MarkdownLanguageTooling",

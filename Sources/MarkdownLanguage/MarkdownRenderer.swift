@@ -54,6 +54,11 @@ public struct MarkdownRenderer: RenderedTextRenderer, Sendable {
         let inherited = RenderedAttributes()
 
         switch unit.kind {
+        case .frontMatter:
+            // Metadata stays readable/editable in the source projection. HTML
+            // consumers omit the block rather than interpreting it as prose.
+            return [RenderedRun(sourceRange: range, displayText: tree.sourceText(in: range),
+                role: .code, attributes: .init(isCode: true, codeLanguage: "yaml-metadata"))]
         case .heading:
             var attributes = inherited
             attributes.headingLevel = (unit.node as? Heading)?.level ?? 1
@@ -1431,13 +1436,18 @@ public struct MarkdownRenderTree {
     let units: [Unit]
     let offsets: SourceOffsetIndex
 
-    init(source: String) {
+    init(source: String, recognizesFrontMatter: Bool = true) {
         let offsets = SourceOffsetIndex(source)
-        let document = Document(parsing: source)
+        let frontMatter = recognizesFrontMatter ? MarkdownFrontMatter.parse(in: source) : nil
+        let document = Document(parsing: frontMatter?.masking(in: source) ?? source)
         let length = source.utf16.count
 
         var units: [Unit] = []
         var cursor = 0
+        if let frontMatter {
+            units.append(Unit(kind: .frontMatter, range: frontMatter.range, node: nil))
+            cursor = frontMatter.range.upperBound
+        }
         for child in document.children {
             guard let rawRange = offsets.range(for: child.range) else { continue }
             let start = max(cursor, max(0, rawRange.lowerBound))

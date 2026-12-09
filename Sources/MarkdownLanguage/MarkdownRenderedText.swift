@@ -84,7 +84,7 @@ public struct MarkdownRenderedText: Sendable {
             var finish = boundary.map { min(newText.length, old[$0].sourceRange.upperBound + delta + 1) }
                 ?? newText.length
             func parse(to end: Int) -> MarkdownRenderTree {
-                renderer.parse(newText.substring(with: NSRange(location: start, length: end - start)))
+                MarkdownRenderTree(source: newText.substring(with: NSRange(location: start, length: end - start)), recognizesFrontMatter: start == 0)
             }
             var tree = parse(to: finish)
             if let i = boundary {

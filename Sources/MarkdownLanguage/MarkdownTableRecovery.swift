@@ -18,7 +18,8 @@ public enum MarkdownTableRecovery {
     /// code and prose. Only count separators within those source rows: no second
     /// document parser or speculative conversion of pipe-containing prose.
     public static func suggestions(in source: String) -> [MarkdownTableQuickFix] {
-        let document = Document(parsing: source)
+        let frontMatter = MarkdownFrontMatter.parse(in: source)
+        let document = Document(parsing: frontMatter?.masking(in: source) ?? source)
         let offsets = SourceOffsetIndex(source)
         let text = source as NSString
         var result: [MarkdownTableQuickFix] = []

@@ -37,10 +37,11 @@ public struct MarkdownReferenceIndex: Sendable {
         references = []
         definitionsByName = [:]
         issues = []
-        let tree = Document(parsing: source)
+        let frontMatter = MarkdownFrontMatter.parse(in: source)
+        let tree = Document(parsing: frontMatter?.masking(in: source) ?? source)
         let index = SourceOffsetIndex(source)
         let text = source as NSString
-        var protected: [Range<Int>] = []
+        var protected: [Range<Int>] = frontMatter.map { [$0.range] } ?? []
         var visible: [Range<Int>] = []
         var resolved: [Range<Int>: String] = [:]
         var pending: [any Markup] = [tree]

@@ -2,10 +2,37 @@ import Foundation
 import IncrementalParsing
 import LanguageTooling
 import MarkdownLanguage
+import YAMLMetadata
 
 /// The same language-owned diagnostics, bindings and repairs serve editors and
 /// LSP clients. Rendering remains in MarkdownLanguage; no UI dependency enters.
+/// Default shared provider, including its YAML metadata island. Consumers with
+/// a larger embedded-language registry can compose MarkdownHostProvider with
+/// metadataProvider and their own child providers instead.
 public struct MarkdownProvider: LanguageToolingProvider {
+    public init() {}
+    public static var metadataProvider: any LanguageToolingProvider { YAMLMetadataProvider() }
+    private var composed: EmbeddedLanguageProvider {
+        .init(host: MarkdownHostProvider(), embedded: [Self.metadataProvider], resolver: MarkdownMetadataRegionResolver())
+    }
+    public var descriptor: LanguageProviderDescriptor { composed.descriptor }
+    public func makeToolingSession() -> any LanguageToolingSession { composed.makeToolingSession() }
+    public func makeToolingSession(documentURI: String) -> any LanguageToolingSession { composed.makeToolingSession(documentURI: documentURI) }
+    public static func recoveryReplacement(for action: LanguageProviderRecoveryAction) -> String? {
+        MarkdownHostProvider.recoveryReplacement(for: action) ?? YAMLMetadataProvider.recoveryReplacement(for: action)
+    }
+}
+
+public struct MarkdownMetadataRegionResolver: EmbeddedLanguageRegionResolver {
+    public init() {}
+    public func regions(in snapshot: SourceSnapshot) -> [EmbeddedLanguageRegion] {
+        guard let header = MarkdownFrontMatter.parse(in: snapshot.text) else { return [] }
+        return [.init(id: "markdown.front-matter", languageID: "yaml-metadata",
+                      range: .init(header.body.lowerBound, header.body.upperBound))]
+    }
+}
+
+public struct MarkdownHostProvider: LanguageToolingProvider {
     public init() {}
     public var descriptor: LanguageProviderDescriptor {
         .init(id: "markdown", displayName: "Markdown", fileExtensions: ["md", "markdown", "mdown"],
@@ -17,9 +44,9 @@ public struct MarkdownProvider: LanguageToolingProvider {
     /// Recovery terminal names may be categories in other languages. Only
     /// literal empty-cell separators from this provider are directly editable.
     public static func recoveryReplacement(for action: LanguageProviderRecoveryAction) -> String? {
-        guard case .insert(let text, _) = action, text.contains("|"),
-              text.allSatisfy({ $0 == " " || $0 == "|" }) else { return nil }
-        return text
+        guard case .insert(let text, _) = action else { return nil }
+        if ["---\n", "\n---\n", "---\r\n", "\r\n---\r\n"].contains(text) { return text }
+        return text.contains("|") && text.allSatisfy({ $0 == " " || $0 == "|" }) ? text : nil
     }
 }
 private actor MarkdownSession: LanguageToolingSession {
@@ -39,6 +66,19 @@ private actor MarkdownSession: LanguageToolingSession {
         } else { tables = try MarkdownTableRecoverySession(source: snapshot.text) }
         var diagnostics: [LanguageProviderDiagnostic] = []
         var repairs: [LanguageProviderRecoveryEdit] = []
+        var tokens: [LanguageProviderToken] = []
+        if let header = MarkdownFrontMatter.parse(in: snapshot.text) {
+            for marker in [header.opening, header.closing].compactMap({ $0 }) {
+                tokens.append(.init(range: .init(marker.lowerBound, marker.upperBound), classification: "operator"))
+            }
+            if header.closing == nil {
+                let offset = header.range.upperBound
+                let id = "markdown.front-matter.closer"
+                diagnostics.append(.init(id: id, severity: .warning, message: "Close the YAML front-matter header",
+                    range: .init(location: offset, length: 0), expected: ["---"]))
+                repairs.append(.init(action: .insert(terminal: header.closingInsertion, atUTF16Offset: offset), diagnosticID: id))
+            }
+        }
         for fix in tables?.suggestions ?? [] {
             let id = "markdown.table.cells.\(fix.rowRange.lowerBound)"
             diagnostics.append(.init(id: id, severity: .information,
@@ -57,7 +97,7 @@ private actor MarkdownSession: LanguageToolingSession {
                 range: .init(location: issue.range.lowerBound, length: issue.range.count)))
         }
         source = snapshot.text; revision = snapshot.revision
-        return .init(languageID: "markdown", revision: snapshot.revision, diagnostics: diagnostics, recoveryEdits: repairs)
+        return .init(languageID: "markdown", revision: snapshot.revision, tokens: tokens, diagnostics: diagnostics, recoveryEdits: repairs)
     }
     func definition(at position: ToolingPosition) async throws -> ToolingLocation? {
         guard let source else { throw LanguageToolingError.documentNotAnalyzed }

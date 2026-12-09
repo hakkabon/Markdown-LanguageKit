@@ -56,3 +56,9 @@ their own highlighting while delegating language policy to this provider.
 The `markdown-language-server` executable wraps that provider in the shared LSP
 transport. See [Language server setup and verification](Docs/LanguageServer.md)
 for the implemented protocol subset, a Neovim example and real-pipe smoke test.
+
+### YAML front matter (metadata profile)
+
+Leading `---` headers are parsed as a separate `yaml-metadata` island by YAML-LanguageKit. Top-level scalar fields and flow lists/maps use the shared Grammar/Lexer/LL pipeline. Unsupported YAML constructs receive information notices; this is not full YAML validation. Missing quote, flow-delimiter and header closers are recovery edits.
+
+`MarkdownProvider` composes the metadata provider automatically, including for the stdio server. Editors with their own embedded-provider registry can compose `MarkdownHostProvider` with `MarkdownProvider.metadataProvider`. Both retain the host's reference/rename services outside metadata. `MarkdownFrontMatter` exposes original UTF-16 header/body bounds. A `.frontMatter` rendered block remains editable; HTML consumers should omit that block from rendered output.

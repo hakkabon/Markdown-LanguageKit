@@ -34,6 +34,7 @@ public struct BlockID: Hashable, Sendable, Comparable, CustomStringConvertible {
 
 /// The structural role of a rendered block.
 public enum RenderedBlockKind: String, Hashable, Sendable, CaseIterable {
+    case frontMatter
     case heading
     case paragraph
     case list
