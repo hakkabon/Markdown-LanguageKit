@@ -134,7 +134,13 @@ public struct RenderedRun: Hashable, Sendable {
                 role: RenderedRunRole = .text,
                 attributes: RenderedAttributes = RenderedAttributes()) {
         self.sourceRange = sourceRange
-        self.displayText = displayText
+        // Lexer/renderer substrings may still be backed by NSString. Decode
+        // once at this ownership boundary: joining foreign strings otherwise
+        // repeatedly walks Unicode scalars when documents are materialized.
+        // This changes storage, not normalization, spelling or UTF-16 offsets.
+        var ownedText = displayText
+        ownedText.makeContiguousUTF8()
+        self.displayText = ownedText
         self.role = role
         self.attributes = attributes
     }
@@ -185,7 +191,15 @@ public struct RenderedDocument: Hashable, Sendable {
         self.source = source
         self.blocks = blocks
         self.map = SourceDisplayMap(blocks: blocks)
-        self.displayText = blocks.map(\.displayText).joined()
+        // Build the cached display once, without a temporary String per block
+        // or arrays retaining every run's String. UTF-16 display length is a
+        // capacity hint; append grows it as needed for multibyte UTF-8 text.
+        var display = String()
+        display.reserveCapacity(map.displayLength)
+        for block in blocks {
+            for run in block.runs { display.append(contentsOf: run.displayText) }
+        }
+        self.displayText = display
     }
 
     public init<R: RenderedTextRenderer>(source: String, renderer: R) throws {

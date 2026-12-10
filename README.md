@@ -62,3 +62,5 @@ for the implemented protocol subset, a Neovim example and real-pipe smoke test.
 Leading `---` headers are parsed as a separate `yaml-metadata` island by YAML-LanguageKit. Top-level scalar fields and flow lists/maps use the shared Grammar/Lexer/LL pipeline. Unsupported YAML constructs receive information notices; this is not full YAML validation. Missing quote, flow-delimiter and header closers are recovery edits.
 
 `MarkdownProvider` composes the metadata provider automatically, including for the stdio server. Editors with their own embedded-provider registry can compose `MarkdownHostProvider` with `MarkdownProvider.metadataProvider`. Both retain the host's reference/rename services outside metadata. `MarkdownFrontMatter` exposes original UTF-16 header/body bounds. A `.frontMatter` rendered block remains editable; HTML consumers should omit that block from rendered output.
+
+See [display-text materialization](Docs/TextMaterialization.md) for text ownership, Unicode invariants and validation.

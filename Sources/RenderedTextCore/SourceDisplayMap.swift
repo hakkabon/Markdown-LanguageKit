@@ -37,6 +37,9 @@ public struct SourceDisplayMap: Hashable, Sendable {
 
     init(blocks: [RenderedBlock]) {
         var entries: [Entry] = []
+        // Each validated run contributes exactly one entry. Reserve the output
+        // slab once rather than repeatedly copying ranges while it grows.
+        entries.reserveCapacity(blocks.reduce(0) { $0 + $1.runs.count })
         var displayCursor = 0
         var sourceCursor = 0
 
