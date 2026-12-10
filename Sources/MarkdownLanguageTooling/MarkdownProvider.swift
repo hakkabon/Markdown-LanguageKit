@@ -88,6 +88,12 @@ private actor MarkdownSession: LanguageToolingSession {
                                  expected: ["\(fix.expectedCells) cells"], diagnosticID: id))
         }
         references.update(source: snapshot.text)
+        for range in references.declarationRanges {
+            tokens.append(.init(range: .init(range.lowerBound, range.upperBound), classification: "variable", modifiers: ["declaration"]))
+        }
+        for range in references.referenceRanges {
+            tokens.append(.init(range: .init(range.lowerBound, range.upperBound), classification: "variable"))
+        }
         for issue in references.issues {
             let duplicate = issue.kind == .duplicate
             diagnostics.append(.init(id: "markdown.binding.\(duplicate ? "duplicate" : "unresolved").\(issue.range.lowerBound)",
@@ -98,6 +104,24 @@ private actor MarkdownSession: LanguageToolingSession {
         }
         source = snapshot.text; revision = snapshot.revision
         return .init(languageID: "markdown", revision: snapshot.revision, tokens: tokens, diagnostics: diagnostics, recoveryEdits: repairs)
+    }
+    func completions(at position: ToolingPosition) async throws -> [ToolingCompletionItem] {
+        let (source, map, offset) = try context(position)
+        guard let range = references.completionRange(at: offset, source: source) else { return [] }
+        let text = source as NSString
+        let prefix = text.substring(with: NSRange(location: range.lowerBound, length: offset - range.lowerBound))
+        return references.declarationRanges.compactMap { key in
+            let label = text.substring(with: NSRange(location: key.lowerBound, length: key.count))
+            guard label.lowercased().hasPrefix(prefix.lowercased()) else { return nil }
+            return .init(label: label, kind: .constant, detail: "Markdown reference label", insertText: label,
+                         replacementRange: map.toolingRange(.init(range.lowerBound, range.upperBound)))
+        }
+    }
+    func hover(at position: ToolingPosition) async throws -> ToolingHover? {
+        let (source, map, offset) = try context(position)
+        guard let target = references.prepareRename(atUTF16Offset: offset, source: source) else { return nil }
+        return .init(contents: "Markdown reference: \(target.name)\n\(references.destination(atUTF16Offset: offset) ?? "")",
+                     range: map.toolingRange(.init(target.range.lowerBound, target.range.upperBound)))
     }
     func definition(at position: ToolingPosition) async throws -> ToolingLocation? {
         guard let source else { throw LanguageToolingError.documentNotAnalyzed }

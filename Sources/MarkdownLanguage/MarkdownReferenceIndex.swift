@@ -27,7 +27,34 @@ public struct MarkdownReferenceIndex: Sendable {
     }
     private var definitionsByName: [String: [Range<Int>]] = [:]
     private var references: [Reference] = []
+    private var destinations: [Range<Int>: String] = [:]
     public private(set) var issues: [Issue] = []
+    private var protectedRanges: [Range<Int>] = []
+    /// Validated definition/use ranges, shared by completion and semantic color.
+    /// No LSP adapter rescans Markdown or invents reference bindings.
+    public var declarationRanges: [Range<Int>] {
+        definitionsByName.values.compactMap { $0.first }.sorted { $0.lowerBound < $1.lowerBound }
+    }
+    public var referenceRanges: [Range<Int>] {
+        references.filter { $0.target != nil }.map(\.keyRange).sorted { $0.lowerBound < $1.lowerBound }
+    }
+    public func completionRange(at offset: Int, source: String) -> Range<Int>? {
+        let text = source as NSString
+        guard offset >= 0, offset <= text.length,
+              !protectedRanges.contains(where: { $0.contains(offset) }) else { return nil }
+        var start = offset
+        while start > 0 {
+            let unit = text.character(at: start - 1)
+            if unit == 10 || unit == 13 || unit == 93 { return nil }
+            if unit == 91 { break }
+            start -= 1
+        }
+        guard start > 0, text.character(at: start - 1) == 91,
+              !escaped(at: start - 1, in: text) else { return nil }
+        var end = offset
+        while end < text.length, ![10, 13, 91, 93].contains(text.character(at: end)) { end += 1 }
+        return start..<end
+    }
     public init() {}
 
     /// A semantic rebuild is intentional: definition edits can change links
@@ -35,6 +62,7 @@ public struct MarkdownReferenceIndex: Sendable {
     /// claimed. All exported locations are UTF-16 in this source snapshot.
     public mutating func update(source: String) {
         references = []
+        destinations = [:]
         definitionsByName = [:]
         issues = []
         let frontMatter = MarkdownFrontMatter.parse(in: source)
@@ -44,9 +72,15 @@ public struct MarkdownReferenceIndex: Sendable {
         var protected: [Range<Int>] = frontMatter.map { [$0.range] } ?? []
         var visible: [Range<Int>] = []
         var resolved: [Range<Int>: String] = [:]
-        var pending: [any Markup] = [tree]
-        while let node = pending.popLast() {
-            if let range = index.range(for: node.range) {
+        let definitionPattern = try! NSRegularExpression(pattern: #"(?m)^ {0,3}\[([^\[\]\r\n]+)\]:[^\r\n]+"#)
+        var pending: [(any Markup, Int)] = [(tree, 0)]
+        while let (node, shift) = pending.popLast() {
+            let located = node.range.map { range in
+                let lower = SourceLocation(line: range.lowerBound.line + shift, column: range.lowerBound.column, source: nil)
+                let upper = SourceLocation(line: range.upperBound.line + shift, column: range.upperBound.column, source: nil)
+                return lower..<upper
+            }
+            if let range = index.range(for: located) {
                 if node is CodeBlock || node is InlineCode || node is HTMLBlock || node is InlineHTML {
                     protected.append(range)
                     continue
@@ -55,8 +89,25 @@ public struct MarkdownReferenceIndex: Sendable {
                 if let link = node as? Link, let destination = link.destination { resolved[range] = destination }
                 if let image = node as? Image, let destination = image.source { resolved[range] = destination }
             }
-            pending.append(contentsOf: node.children)
+            // cmark keeps a paragraph's original block range after stripping
+            // leading definitions, but reports its inline children relative to
+            // the stripped text. Count those grammar-validated source lines;
+            // never search for a rendered caption to reconstruct a key range.
+            var childShift = shift
+            if node is Paragraph, let range = index.range(for: located) {
+                var cursor = range.lowerBound
+                while cursor < range.upperBound {
+                    let line = text.lineRange(for: NSRange(location: cursor, length: 0))
+                    let value = text.substring(with: line)
+                    guard definitionPattern.firstMatch(in: value, range: NSRange(location: 0, length: (value as NSString).length)) != nil,
+                          Document(parsing: value).childCount == 0 else { break }
+                    childShift += 1
+                    cursor = NSMaxRange(line)
+                }
+            }
+            pending.append(contentsOf: node.children.map { ($0, childShift) })
         }
+        protectedRanges = protected
         let protectedIndex = ReferenceSourceRegions(protected)
         let visibleIndex = ReferenceSourceRegions(visible)
         let resolvedIndex = ReferenceSourceRegions(Array(resolved.keys))
@@ -74,7 +125,6 @@ public struct MarkdownReferenceIndex: Sendable {
         // Restrict this first increment to complete, single-line definitions.
         // A visible AST leaf at the key means it was literal source, not a
         // definition removed by CommonMark's reference-resolution pass.
-        let definitionPattern = try! NSRegularExpression(pattern: #"(?m)^ {0,3}\[([^\[\]\r\n]+)\]:[^\r\n]+"#)
         for match in definitionPattern.matches(in: source, range: NSRange(location: 0, length: text.length)) {
             let key = match.range(at: 1)
             let keyRange = key.location..<NSMaxRange(key)
@@ -93,6 +143,7 @@ public struct MarkdownReferenceIndex: Sendable {
             definitionRanges.append(match.range.location..<NSMaxRange(match.range))
             if definitions[name] == nil {
                 definitions[name] = .init(range: keyRange, destination: destination)
+                destinations[keyRange] = destination
             } else {
                 issues.append(.init(kind: .duplicate, label: rawLabel, range: keyRange))
             }
@@ -138,6 +189,9 @@ public struct MarkdownReferenceIndex: Sendable {
         issues.sort { $0.range.lowerBound < $1.range.lowerBound }
     }
 
+    public func destination(atUTF16Offset offset: Int) -> String? {
+        declaration(at: offset).flatMap { destinations[$0] }
+    }
     public func definition(atUTF16Offset offset: Int) -> Range<Int>? {
         references.first { $0.range.contains(offset) }?.target
     }

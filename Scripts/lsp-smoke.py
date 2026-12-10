@@ -64,12 +64,22 @@ def main(binary):
         capabilities = client.read()['result']['capabilities']
         assert capabilities['positionEncoding'] == 'utf-16'
         assert capabilities['definitionProvider'] is True
+        assert capabilities['completionProvider']['triggerCharacters'] == ['[']
+        assert capabilities['hoverProvider']
+        assert capabilities['semanticTokensProvider']['full'] is True
         assert capabilities['codeActionProvider']['codeActionKinds'] == ['quickfix']
         uri = 'untitled:markdown-smoke'
         source = '😀 [Guide][key]\r\n\r\n[key]: /guide\r\n\r\n| A | B |\r\n| --- | --- |\r\n| x |\r\n'
         client.send('textDocument/didOpen', {'textDocument': dict(uri=uri, languageId='markdown', version=1, text=source)})
         published = client.read()['params']
         assert published['version'] == 1 and len(published['diagnostics']) == 1
+        client.send('textDocument/completion', dict(textDocument=dict(uri=uri), position=dict(line=0, character=13)), request=20)
+        assert client.read()['result']['items'][0]['label'] == 'key'
+        client.send('textDocument/hover', dict(textDocument=dict(uri=uri), position=dict(line=0, character=12)), request=21)
+        assert client.read()['result']['contents']['kind'] == 'plaintext'
+        client.send('textDocument/semanticTokens/full', dict(textDocument=dict(uri=uri)), request=22)
+        assert client.read()['result']['data']
+        client.send('$/cancelRequest', dict(id='unknown'))
         client.send('textDocument/definition', dict(textDocument=dict(uri=uri), position=dict(line=0, character=5)), request=2)
         assert client.read()['result'] == dict(uri=uri, range=dict(start=dict(line=2, character=1), end=dict(line=2, character=4)))
         client.send('textDocument/codeAction', dict(textDocument=dict(uri=uri),
@@ -122,7 +132,7 @@ def main(binary):
             client.process.wait()
     broken = subprocess.run([str(binary), '--stdio'], input=b'Content-Length: 50\r\n\r\n{', capture_output=True, timeout=10)
     assert broken.returncode == 1 and broken.stdout == b'' and broken.stderr
-    print('Passed real-pipe Markdown LSP: UTF-8 framing, UTF-16 edits, definitions, diagnostics, versioned fixes, atomic rejection, close and shutdown')
+    print('Passed real-pipe Markdown LSP: UTF-8 framing, UTF-16 edits, definitions, completion, hover, semantic tokens, diagnostics, versioned fixes, atomic rejection, close and shutdown')
 
 
 if __name__ == '__main__':

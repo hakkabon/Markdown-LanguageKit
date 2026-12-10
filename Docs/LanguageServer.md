@@ -26,14 +26,19 @@ in front of the process. `--help` prints ordinary help and is not protocol mode.
 - Definition requests for the kit's single-document Markdown reference forms.
 - Quick-fix code actions for informational table consistency suggestions.
 - References with optional declaration inclusion, Prepare Rename and safe label Rename.
+- Validated reference-label completion and hover; full semantic tokens for labels
+  and the composed YAML metadata provider.
 
-The server advertises definitions, references, negotiated rename/quick fixes and text synchronization.
+The server advertises completion, hover, full semantic tokens, definitions,
+references, negotiated rename/quick fixes and text synchronization.
 Quick fixes require client support for versioned document changes and literal
 code actions; clients without those capabilities still receive diagnostics and
 definition results.
-Completion, formatting, semantic tokens, workspace indexing,
-embedded-language diagnostics and cross-document Markdown bindings are not
-advertised. Existing MarkdownReferenceIndex/table syntax limitations still apply.
+Formatting, completion resolution/snippets, semantic-token range/delta, workspace
+indexing and cross-document Markdown bindings are not advertised. Completion and
+hover exclude code, HTML and embedded metadata. Semantic colors describe the
+currently supported bindings and metadata, not a full Markdown syntax theme.
+The composed provider also supplies YAML metadata diagnostics and repairs. Existing MarkdownReferenceIndex/table syntax limitations still apply.
 The LaTeX executable remains responsible for its separate project/include/citation
 workflow; both executables share the transport driver and frame decoder.
 
@@ -105,3 +110,12 @@ Visible captions remain unchanged. Renaming `[key]: /target` to `next` changes
 Image references follow the same rule. Code examples are untouched. The operation
 validates a fresh candidate reference index; no semantic-reuse claim is made.
 Use `vim.lsp.buf.references()` and `vim.lsp.buf.rename()` in an attached client.
+
+## Cancellation
+
+The shared stdio reader accepts `$/cancelRequest` while work is active. Queued
+queries are skipped and active tasks receive cooperative cancellation; a
+cancelled request gets one -32800 response. Unknown or completed IDs are ignored,
+and a later request may reuse an ID. Notifications that synchronize text are
+never cancelled. A synchronous provider must finish before later edits execute,
+so cancellation cannot corrupt the document revision or race its analysis.
