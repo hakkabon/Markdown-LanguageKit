@@ -36,37 +36,48 @@ public struct SourceDisplayMap: Hashable, Sendable {
     public let displayLength: Int
 
     init(blocks: [RenderedBlock]) {
-        var entries: [Entry] = []
-        // Each validated run contributes exactly one entry. Reserve the output
-        // slab once rather than repeatedly copying ranges while it grows.
-        entries.reserveCapacity(blocks.reduce(0) { $0 + $1.runs.count })
-        var displayCursor = 0
-        var sourceCursor = 0
-
+        var builder = Builder(runCount: blocks.reduce(0) { $0 + $1.runs.count })
         for block in blocks {
-            for run in block.runs {
-                let sourceLength = run.sourceRange.count
-                let displayLength = run.displayLength
-                let kind: Entry.Kind
-                if displayLength == 0 {
-                    kind = .hidden
-                } else if displayLength == sourceLength {
-                    kind = .identity
-                } else {
-                    kind = .substitution
-                }
-                entries.append(Entry(
-                    sourceRange: run.sourceRange,
-                    displayRange: displayCursor..<(displayCursor + displayLength),
-                    kind: kind))
-                sourceCursor = run.sourceRange.upperBound
-                displayCursor += displayLength
-            }
+            for run in block.runs { builder.append(run) }
+        }
+        self = builder.finish()
+    }
+
+    private init(entries: [Entry], sourceLength: Int, displayLength: Int) {
+        self.entries = entries
+        self.sourceLength = sourceLength
+        self.displayLength = displayLength
+    }
+
+    /// Internal construction state shared with RenderedDocument's validation
+    /// pass. Each accepted run contributes one entry; freezing the builder
+    /// shares its final array without exposing a partially built map.
+    struct Builder {
+        private var entries: [Entry] = []
+        private var sourceCursor = 0
+        private var displayCursor = 0
+
+        init(runCount: Int) { entries.reserveCapacity(runCount) }
+
+        mutating func append(_ run: RenderedRun) {
+            let sourceLength = run.sourceRange.count
+            let displayLength = run.displayLength
+            let kind: Entry.Kind
+            if displayLength == 0 { kind = .hidden }
+            else if displayLength == sourceLength { kind = .identity }
+            else { kind = .substitution }
+            entries.append(Entry(
+                sourceRange: run.sourceRange,
+                displayRange: displayCursor..<(displayCursor + displayLength),
+                kind: kind))
+            sourceCursor = run.sourceRange.upperBound
+            displayCursor += displayLength
         }
 
-        self.entries = entries
-        self.sourceLength = sourceCursor
-        self.displayLength = displayCursor
+        func finish() -> SourceDisplayMap {
+            SourceDisplayMap(entries: entries, sourceLength: sourceCursor,
+                             displayLength: displayCursor)
+        }
     }
 
     // MARK: Source -> display

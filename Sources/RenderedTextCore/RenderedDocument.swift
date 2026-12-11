@@ -178,7 +178,8 @@ public struct RenderedBlock: Hashable, Sendable {
 ///
 /// Blocks partition the source exactly, including blank lines and invisible
 /// constructs. Runs partition each block. The initializer validates both
-/// invariants before building the source-display map.
+/// invariants while constructing the map and display text. An incomplete
+/// projection is never published if validation fails.
 public struct RenderedDocument: Hashable, Sendable {
     public let source: String
     public let blocks: [RenderedBlock]
@@ -187,19 +188,14 @@ public struct RenderedDocument: Hashable, Sendable {
 
     public init(source: String, blocks: [RenderedBlock]) throws {
         let sourceLength = source.utf16.count
-        try Self.validate(sourceLength: sourceLength, blocks: blocks)
+        // Validate coverage and construct both projections in one run traversal.
+        // Nothing escapes if a later run fails validation; the same ordered
+        // checks still determine the error reported to the caller.
+        let projection = try Self.materialize(sourceLength: sourceLength, blocks: blocks)
         self.source = source
         self.blocks = blocks
-        self.map = SourceDisplayMap(blocks: blocks)
-        // Build the cached display once, without a temporary String per block
-        // or arrays retaining every run's String. UTF-16 display length is a
-        // capacity hint; append grows it as needed for multibyte UTF-8 text.
-        var display = String()
-        display.reserveCapacity(map.displayLength)
-        for block in blocks {
-            for run in block.runs { display.append(contentsOf: run.displayText) }
-        }
-        self.displayText = display
+        self.map = projection.map
+        self.displayText = projection.displayText
     }
 
     public init<R: RenderedTextRenderer>(source: String, renderer: R) throws {
@@ -208,7 +204,9 @@ public struct RenderedDocument: Hashable, Sendable {
         try self.init(source: source, blocks: blocks)
     }
 
-    public var sourceLength: Int { source.utf16.count }
+    /// Coverage validation proves the frozen map has the source's UTF-16
+    /// length, so callers need not recount an immutable Unicode String.
+    public var sourceLength: Int { map.sourceLength }
     public var displayLength: Int { map.displayLength }
 
     /// Returns the block whose source range contains `offset`.
@@ -252,9 +250,14 @@ public struct RenderedDocument: Hashable, Sendable {
         return result
     }
 
-    // MARK: Validation
+    // MARK: Validated materialization
 
-    private static func validate(sourceLength: Int, blocks: [RenderedBlock]) throws {
+    private static func materialize(sourceLength: Int, blocks: [RenderedBlock]) throws
+        -> (map: SourceDisplayMap, displayText: String) {
+        var builder = SourceDisplayMap.Builder(runCount: blocks.reduce(0) { $0 + $1.runs.count })
+        // Grow with actual visible UTF-8 text rather than reserving the whole
+        // source: a document may consist almost entirely of hidden syntax.
+        var display = String()
         var blockCursor = 0
         var ids: Set<BlockID> = []
 
@@ -298,6 +301,8 @@ public struct RenderedDocument: Hashable, Sendable {
                     throw RenderedDocumentError.emptyVisibleRun(block.id)
                 }
                 runCursor = run.sourceRange.upperBound
+                builder.append(run)
+                display.append(contentsOf: run.displayText)
             }
             guard runCursor == block.sourceRange.upperBound else {
                 throw RenderedDocumentError.runGap(
@@ -313,6 +318,7 @@ public struct RenderedDocument: Hashable, Sendable {
                 expected: blockCursor,
                 actual: sourceLength)
         }
+        return (builder.finish(), display)
     }
 }
 
